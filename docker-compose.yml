@@ -1,0 +1,53 @@
+name: piesfiles
+services:
+  quantum:
+    image: ghcr.io/gtsteffaniak/filebrowser:2.1.0-stable@sha256:17de8d0ac6a6bcfd5ef9aca43d6c0aa2fd031a07d6ee9b8a3b7c6c646efe35bf
+    user: "${PIES_UID:-1000}:${PIES_GID:-1000}"
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export FILEBROWSER_ADMIN_PASSWORD="$$(cat /run/secrets/admin_password)"
+        exec ./filebrowser
+    secrets: [admin_password]
+    volumes:
+      - ${PIES_ROOT:?run scripts/start.sh}/files:/srv/files
+      - ${PIES_ROOT}/state:/home/filebrowser/data
+      - ./config/config.yaml:/home/filebrowser/data/config.yaml:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  init:
+    image: python:3.13.18-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+    user: "${PIES_UID:-1000}:${PIES_GID:-1000}"
+    depends_on:
+      quantum: {condition: service_healthy}
+    command: ["python", "/bootstrap.py"]
+    volumes:
+      - ./scripts/bootstrap.py:/bootstrap.py:ro
+      - ${PIES_ROOT}/entry:/entry
+    secrets: [admin_password]
+    read_only: true
+    cap_drop: [ALL]
+  gateway:
+    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    depends_on:
+      init: {condition: service_completed_successfully}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PIES_PORT:-8787}:8080"
+    volumes:
+      - ./nginx/gateway.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${PIES_ROOT}/entry:/etc/nginx/pies:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+secrets:
+  admin_password:
+    file: ${PIES_ROOT}/admin-password

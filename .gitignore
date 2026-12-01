@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+data/
+backups/
+*.sqlite*
+*.tar.gz
+admin-password
+*.pem
+*.key
